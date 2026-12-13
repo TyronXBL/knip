@@ -1,0 +1,3 @@
+{
+  "entry": ["shadow.js", "extension.js", "missing.js", "linked-file.js", "linked-dir.js"]
+}

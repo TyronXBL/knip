@@ -25,7 +25,7 @@ import type { MainOptions } from './util/create-options.ts';
 import { debugLog } from './util/debug.ts';
 import { getSubpathImport } from './util/modules.ts';
 import { timerify } from './util/Performance.ts';
-import { extname, isInNodeModules, toAbsolute } from './util/path.ts';
+import { basename, dirname, extname, isInNodeModules, join, toAbsolute } from './util/path.ts';
 import type { ToSourceFilePath, WorkspacePackageTargetHandler } from './util/to-source-path.ts';
 
 // Graph building mutates these sets; keep the cached node pristine
@@ -336,9 +336,27 @@ export class ProjectPrincipal {
   }
 
   private getCachedFile(filePath: string) {
-    const cachedFile = this.cache.getCachedFile(filePath);
+    const cached = this.cache.getCachedFile(filePath);
     const skipExports = this.skipExportsAnalysis.has(filePath) || !this.isReportExports;
-    return cachedFile?.skipExports === skipExports ? copyFileNode(cachedFile) : undefined;
+    if (!cached || cached.data.skipExports !== skipExports) return;
+    if (this.isResolutionChanged(filePath, cached.data, cached.analyzedAt)) return;
+    return copyFileNode(cached.data);
+  }
+
+  private isResolutionChanged(filePath: string, file: FileNode, analyzedAt: number) {
+    const isChanged = (dir: string) => this.cache.getDirMtime(dir) > analyzedAt;
+    for (const importedPath of file.imports.internal.keys()) {
+      const dir = dirname(importedPath);
+      if (isChanged(dir)) return true;
+      if (basename(importedPath).startsWith('index.') && isChanged(dirname(dir))) return true;
+    }
+    const dir = dirname(filePath);
+    for (const imports of [file.imports.imports, file.imports.unresolved]) {
+      for (const { specifier } of imports) {
+        if (specifier.startsWith('.') && isChanged(dirname(join(dir, specifier)))) return true;
+      }
+    }
+    return false;
   }
 
   analyzeSourceFile(

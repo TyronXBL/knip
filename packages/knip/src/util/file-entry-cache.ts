@@ -12,7 +12,7 @@ import { isDirectory, isFile } from './fs.ts';
 import { timerify } from './Performance.ts';
 import { isAbsolute, resolve } from './path.ts';
 
-type MetaData<T> = { size: number; mtime: number; data?: T };
+type MetaData<T> = { size: number; mtime: number; data?: T; analyzedAt?: number };
 
 export type FileDescriptor<T> = {
   key: string;
@@ -37,6 +37,7 @@ export class FileEntryCache<T> {
   cache = new Map<string, MetaData<T>>();
   normalizedEntries = new Map<string, FileDescriptor<T>>();
   private isDirty = false;
+  private analyzed = new Set<MetaData<T>>();
 
   constructor(cacheId: string, _path: string) {
     this.filePath = path.resolve(_path, cacheId);
@@ -88,6 +89,7 @@ export class FileEntryCache<T> {
     const fd = this.getFileDescriptor(filePath);
     if (!fd.meta) return;
     fd.meta.data = data;
+    this.analyzed.add(fd.meta);
     this.isDirty = true;
   }
 
@@ -105,6 +107,8 @@ export class FileEntryCache<T> {
     try {
       const dir = path.dirname(this.filePath);
       if (!isDirectory(dir)) fs.mkdirSync(dir, { recursive: true });
+      const analyzedAt = Date.now();
+      for (const meta of this.analyzed) meta.analyzedAt = analyzedAt;
       fs.writeFileSync(this.filePath, serialize(this.cache));
       this.isDirty = false;
     } catch (_err) {
